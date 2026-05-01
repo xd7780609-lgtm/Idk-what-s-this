@@ -1,8 +1,7 @@
-export const config = { runtime: "edge" };
+// #...
+const BASE_URL = (process.env.TARGET_DOMAIN || "").replace(/\/$/, "");
 
-const TARGET_BASE = (process.env.TARGET_DOMAIN || "").replace(/\/$/, "");
-
-const STRIP_HEADERS = new Set([
+const HEADERS_TO_STRIP = new Set([
   "host",
   "connection",
   "keep-alive",
@@ -19,44 +18,46 @@ const STRIP_HEADERS = new Set([
 ]);
 
 export default async function handler(req) {
-  if (!TARGET_BASE) {
-    return new Response("Misconfigured: TARGET_DOMAIN is not set", { status: 500 });
+  if (!BASE_URL) {
+    return new Response("Misconfigured:TARGETDOMAIN is not set", { status: 500 });
   }
 
   try {
     const pathStart = req.url.indexOf("/", 8);
     const targetUrl =
-      pathStart === -1 ? TARGET_BASE + "/" : TARGET_BASE + req.url.slice(pathStart);
+      pathStart === -1 ? BASE_URL + "/" : BASE_URL + req.url.slice(pathStart);
 
-    const out = new Headers();
-    let clientIp = null;
+    const newHeaders = new Headers();
+    let ip = null;
     for (const [k, v] of req.headers) {
-      if (STRIP_HEADERS.has(k)) continue;
+      if (HEADERS_TO_STRIP.has(k)) continue;
       if (k.startsWith("x-vercel-")) continue;
       if (k === "x-real-ip") {
-        clientIp = v;
+        ip = v;
         continue;
       }
       if (k === "x-forwarded-for") {
-        if (!clientIp) clientIp = v;
+        if (!ip) ip = v;
         continue;
       }
-      out.set(k, v);
+      newHeaders.set(k, v);
     }
-    if (clientIp) out.set("x-forwarded-for", clientIp);
+    if (ip) newHeaders.set("x-forwarded-for", ip);
 
     const method = req.method;
     const hasBody = method !== "GET" && method !== "HEAD";
 
     return await fetch(targetUrl, {
       method,
-      headers: out,
+      headers: newHeaders,
       body: hasBody ? req.body : undefined,
       duplex: "half",
       redirect: "manual",
     });
   } catch (err) {
     console.error("relay error:", err);
-    return new Response("Bad Gateway: Tunnel Failed", { status: 502 });
+    return new Response("Bad Gateway:tunnel Failed", { status: 502 });
   }
 }
+
+export const config = { runtime: "edge" };
